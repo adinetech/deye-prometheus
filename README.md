@@ -1,219 +1,120 @@
-# Deye Inverter Prometheus Exporter
+# Deye Inverter Prometheus Exporter & Local Modbus Controller
 
-A lightweight **Prometheus metrics exporter** for Deye hybrid solar inverters 
-using the Solarman V5 local protocol — no cloud, no SolarmanPV account required.
+A lightweight **Prometheus metrics exporter + safe local Modbus controller** for Deye hybrid solar inverters using the Solarman V5 local protocol — no cloud, no SolarmanPV account required.
 
-> ✅ **Tested on: Deye SUN-3K-SG04LP1-24-EU-SM1 Hybrid Inverter**  
-> **Protocol:** Solarman V5 over local TCP (port 8899)  
-> May also work on other Deye/Sunsynk/SolArk hybrid models that share the same register map.
-
----
-
-## ✨ Features
-
-- **52 Prometheus metrics** — solar, battery, grid, load, inverter temps, time-of-use
-- **Zero cloud dependency** — communicates directly with the Wi-Fi data logger on your LAN
-- **Secrets in `.env`** — IP and serial number never touch your code
-- **Grafana dashboard** — import `grafana/dashboard.json` for an instant visual overview
-- **Debug mode** — run once without Prometheus to print all live values
+> **Tested & hardware-verified on: Deye SUN-3K-SG04LP1-24-EU-SM1 Hybrid Inverter**  
+> **Protocol:** Solarman V5 over local TCP (port `8899`), Modbus FC03 (read) + FC16 (write)  
+> Backwards-compatible: all original `deye_*` Prometheus metric names and `:9105/metrics` endpoint are preserved unchanged.
 
 ---
 
-## 📁 Project Structure
+## Features
 
-```
-Deye-exporter/
-├── .env.example        ← copy to .env and fill in your values
-├── .gitignore
-├── main.py             ← entry point
-├── config.py           ← loads settings from .env
-├── decoders.py         ← register decode logic (s16, s32, u32, ...)
-├── parameters.py       ← all 52 metric definitions
-├── inverter.py         ← PySolarmanV5 client
-├── exporter.py         ← Prometheus Gauge setup + polling loop
+- **130+ Prometheus metrics** — Solar, Battery, **Live BMS (CAN/RS485)**, Grid, Load, Inverter, Alert + per-word Faults, Live Status Codes, full Time-of-Use (times, powers, voltages, SOCs, enables), and all inverter/battery/grid protection settings
+- **Safe Modbus Write Support (CLI + optional HTTP API)** — allow-listed parameters with strict min/max bounds, automatic **read-modify-write** on bitmask registers, `--dry-run`, and immediate post-write read-back verification
+- **Thread-safe Solarman client** — shared lock + retry-with-backoff so polling and writes never collide on the Wi-Fi logger
+- **Zero cloud dependency & zero extra packages** — uses only `pysolarmanv5`, `prometheus_client`, and `python-dotenv`
+
+---
+
+## Project Structure
+
+```text
+deye-prometheus/
+├── .env.example        # Copy to .env and fill in inverter IP/serial
+├── main.py             # CLI entry point (--exporter, --tou, --get, --set)
+├── config.py           # Loads settings from .env
+├── decoders.py         # Register decode helpers (s16, s32, u32, ASCII, RTC)
+├── parameters.py       # All 130+ Prometheus metric definitions
+├── inverter.py         # Thread-safe PySolarmanV5 read/write client w/ retries
+├── controller.py       # Allow-listed safe Modbus write controller + bounds
+├── exporter.py         # HTTP server (:9105/metrics, /health, /api/state, /api/write)
 ├── requirements.txt
 ├── grafana/
-│   └── dashboard.json  ← importable Grafana dashboard
+│   └── dashboard.json  # Importable Grafana dashboard
 └── HA/
-    └── deye_hybrid.yaml ← full register map (Home Assistant reference)
+    └── deye_hybrid.yaml
 ```
 
 ---
 
-## 🚀 Quick Start
-
-### 1. Clone & configure
+## Quick Start
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/deye-exporter.git
-cd deye-exporter
 cp .env.example .env
+# Edit .env with your Solarman logger IP & serial
+/opt/deye-env/bin/pip install -r requirements.txt
 ```
 
-Edit `.env` and fill in your inverter details:
-
-```env
-INVERTER_IP=192.168.1.100      # IP of the Solarman Wi-Fi data logger
-INVERTER_SERIAL=1234567890     # Serial number shown in the logger web UI
-INVERTER_PORT=8899
-INVERTER_MB_SLAVE_ID=1
-EXPORTER_PORT=9105
-POLL_INTERVAL=45
-```
-
-> **Finding your serial:** Open `http://<logger-ip>` in a browser (login: `admin`/`admin`),  
-> then expand "Device Information" → copy the **Device serial number**.
-
-### 2. Install dependencies
+### Read & Monitor
 
 ```bash
-pip install pysolarmanv5 prometheus_client python-dotenv
-```
-
-### 3. Run
-
-**Debug mode** (print all values once):
-```bash
+# Print full live snapshot (with serial, RTC, BMS, settings)
 python main.py
-```
 
-**Exporter mode** (start Prometheus endpoint):
-```bash
+# Print live 6-slot Time-of-Use schedule
+python main.py --tou
+
+# Run Prometheus exporter + JSON API on :9105
 python main.py --exporter
 ```
 
-Metrics are available at: `http://localhost:9105/metrics`
-
----
-
-## 🔧 Run as a systemd Service (Linux)
-
-This lets the exporter start automatically on boot and restart on failure.
-
-### 1. Create a virtual environment
+### Safe Modbus Writes (CLI)
 
 ```bash
-python3 -m venv /opt/deye-env
+# See all allow-listed writable keys and safe bounds
+python main.py --list-writable
+
+# Read specific settings (or 'all')
+python main.py --get grid_charge_current tou_soc_4
+
+# Dry-run preview (validates & reads current register without writing)
+python main.py --set tou_soc_4=80 grid_charge_current=50 --dry-run
+
+# Apply & verify via Modbus FC16 (accepts HH:MM or HHMM for TOU times)
+python main.py --set tou_time_4=16:30 tou_soc_4=70 tou_grid_charge_4=1
 ```
 
-### 2. Install dependencies into the venv
+### HTTP Endpoints (on `EXPORTER_PORT`, default `9105`)
 
-> ⚠️ Common mistake: running `pip install` while inside an activated venv installs to the **wrong place** when systemd runs the service. Always use the full path to pip.
+| Method | Path | Description |
+| :--- | :--- | :--- |
+| `GET` | `/metrics` | Prometheus metrics (100% compatible with existing Prometheus/Grafana) |
+| `GET` | `/health` | Exporter health, last poll age, and metric count |
+| `GET` | `/api/state` | Live JSON snapshot (serial, RTC, formatted TOU table, all metrics) |
+| `GET` | `/api/writable` | JSON schema of all allow-listed writable keys & bounds |
+| `POST` | `/api/write` | Safe remote write (disabled unless `WRITE_API_TOKEN` is set in `.env`) |
+
+Example remote write (when `WRITE_API_TOKEN` is configured in `.env`):
 
 ```bash
-/opt/deye-env/bin/pip install -r /root/deye-prometheus/requirements.txt
-```
-
-### 3. Set up your `.env`
-
-```bash
-cp /root/deye-prometheus/.env.example /root/deye-prometheus/.env
-nano /root/deye-prometheus/.env   # fill in your real IP and serial
-```
-
-### 4. Create the service file
-
-```bash
-nano /etc/systemd/system/deye-exporter.service
-```
-
-Paste this:
-
-```ini
-[Unit]
-Description=Deye Inverter Prometheus Exporter
-After=network.target
-
-[Service]
-User=root
-WorkingDirectory=/root/deye-prometheus
-ExecStart=/opt/deye-env/bin/python /root/deye-prometheus/main.py --exporter
-Restart=always
-RestartSec=5
-Environment="PYTHONUNBUFFERED=1"
-EnvironmentFile=/root/deye-prometheus/.env
-
-[Install]
-WantedBy=multi-user.target
-```
-
-### 5. Enable and start
-
-```bash
-systemctl daemon-reload
-systemctl enable deye-exporter   # start on boot
-systemctl start deye-exporter
-```
-
-### 6. Check logs
-
-```bash
-journalctl -u deye-exporter -f
-```
-
-You should see:
-```
-[deye-exporter] Prometheus metrics running on :9105/metrics
-[deye-exporter] Exposing 52 gauges — polling every 5s
+curl -X POST http://192.168.0.8:9105/api/write \
+  -H "Content-Type: application/json" \
+  -H "X-API-Token: YOUR_TOKEN" \
+  -d '{"updates": {"tou_soc_4": 80}, "dry_run": false}'
 ```
 
 ---
 
-## 📊 Prometheus / Grafana Setup
+## Exposed Metric Groups (130+ Gauges)
 
-### Prometheus scrape config
-
-Add to your `prometheus.yml`:
-
-```yaml
-scrape_configs:
-  - job_name: deye_inverter
-    static_configs:
-      - targets: ['localhost:9105']
-    scrape_interval: 60s
-```
-
-### Grafana dashboard
-
-1. Open Grafana → **Dashboards** → **Import**
-2. Upload `grafana/dashboard.json`
-3. Select your Prometheus datasource
-4. Done 🎉
+| Group | Examples |
+| :--- | :--- |
+| **Solar** | `deye_pv1_power`, `deye_pv1_voltage`, `deye_pv1_current`, `deye_daily_production`, `deye_total_production` |
+| **Battery** | `deye_battery_soc`, `deye_battery_voltage`, `deye_battery_power`, `deye_battery_soh`, `deye_daily_battery_charge` |
+| **BMS (Live)** | `deye_bms_soc`, `deye_bms_voltage`, `deye_bms_current`, `deye_bms_temperature`, `deye_bms_charge_current_limit`, `deye_bms_discharge_current_limit`, `deye_bms_charge_voltage` |
+| **Grid** | `deye_total_grid_power`, `deye_grid_voltage_l1`, `deye_daily_energy_bought`, `deye_total_energy_bought` |
+| **Load** | `deye_total_load_power`, `deye_load_apparent_power`, `deye_load_voltage`, `deye_daily_load_consumption` |
+| **Inverter** | `deye_total_power`, `deye_dc_temperature`, `deye_ac_temperature`, `deye_grid_frequency`, `deye_rated_power`, `deye_control_board_version` |
+| **Status & Alerts** | `deye_alert`, `deye_fault_word_1..6`, `deye_grid_connected_status`, `deye_battery_status_code`, `deye_running_status_code`, `deye_smartload_enable_status`, `deye_gen_connected_status` |
+| **Time of Use** | `deye_time_of_use`, `deye_time_of_use_time_1..6`, `deye_time_of_use_power_1..6`, `deye_time_of_use_voltage_1..6`, `deye_time_of_use_soc_1..6`, `deye_time_of_use_enable_1..6` |
+| **Settings** | `deye_max_solar_power`, `deye_grid_charge_current`, `deye_grid_charge_enable`, `deye_zero_export_power`, `deye_energy_pattern`, `deye_work_mode_code`, `deye_battery_shutdown_soc`, `deye_battery_restart_soc`, `deye_battery_low_soc`, `deye_grid_high_voltage_limit`, `deye_grid_low_voltage_limit` |
+| **Exporter Health** | `deye_exporter_poll_success`, `deye_exporter_last_poll_timestamp` |
 
 ---
 
-## 📈 Exposed Metrics (52 total)
+## Credits & License
 
-| Group | Count | Examples |
-|-------|-------|---------|
-| Solar | 9 | `deye_pv1_power`, `deye_daily_production`, `deye_total_production` |
-| Battery | 9 | `deye_battery_soc`, `deye_battery_power`, `deye_daily_battery_charge` |
-| Grid | 14 | `deye_total_grid_power`, `deye_daily_energy_bought`, `deye_total_energy_sold` |
-| Load | 6 | `deye_total_load_power`, `deye_daily_load_consumption` |
-| Inverter | 9 | `deye_dc_temperature`, `deye_grid_frequency`, `deye_total_power` |
-| Alert | 1 | `deye_alert` (fault bitmask) |
-| Time of Use | 25 | `deye_time_of_use_soc_1` … `deye_time_of_use_enable_6` |
-
-> **String-only metrics** (Battery Status, Running Status, Work Mode, etc.) are available in the  
-> `HA/deye_hybrid.yaml` for Home Assistant but are not exposed as Prometheus gauges 
-> since Prometheus cannot store text values in a Gauge.
-
----
-
-## 🙏 Credits & Attribution
-
-Register definitions in `HA/deye_hybrid.yaml` and the register mapping used in  
-`parameters.py` are adapted from:
-
-**[StephanJoubert/home_assistant_solarman](https://github.com/StephanJoubert/home_assistant_solarman)**  
-Licensed under the [Apache License 2.0](https://github.com/StephanJoubert/home_assistant_solarman/blob/main/LICENSE).
-
-The Solarman V5 protocol implementation is provided by:
-
-**[jmccrohan/pysolarmanv5](https://github.com/jmccrohan/pysolarmanv5)**
-
----
-
-## 📄 License
-
-MIT — do whatever you want, just don't blame me if your battery explodes 🔋
+Register definitions adapted from **[StephanJoubert/home_assistant_solarman](https://github.com/StephanJoubert/home_assistant_solarman)** (Apache-2.0) and verified against live Deye SUN-3K-SG04LP1-24 registers.  
+Solarman V5 protocol client: **[jmccrohan/pysolarmanv5](https://github.com/jmccrohan/pysolarmanv5)**.  
+License: MIT.
