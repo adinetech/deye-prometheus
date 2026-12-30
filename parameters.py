@@ -50,7 +50,7 @@ PARAMETERS += [
     {"name": "External CT L2 Power",  "group": "grid", "rule": 2, "scale": 1,   "registers": [0x00AB], "uom": "W",   "help": "External CT sensor power L2"},
     {"name": "Daily Energy Bought",   "group": "grid", "rule": 1, "scale": 0.1, "registers": [0x004C], "uom": "kWh", "help": "Energy imported from grid today"},
     {"name": "Daily Energy Sold",     "group": "grid", "rule": 1, "scale": 0.1, "registers": [0x004D], "uom": "kWh", "help": "Energy exported to grid today"},
-    {"name": "Total Energy Bought",   "group": "grid", "rule": 1, "scale": 0.1, "registers": [0x004E], "uom": "kWh", "help": "Total lifetime energy imported from grid"},
+    {"name": "Total Energy Bought",   "group": "grid", "rule": 3, "scale": 0.1, "registers": [0x004E, 0x0050], "uom": "kWh", "help": "Total lifetime energy imported from grid"},
     {"name": "Total Energy Sold",     "group": "grid", "rule": 3, "scale": 0.1, "registers": [0x0051, 0x0052], "uom": "kWh", "help": "Total lifetime energy exported to grid"},
     {"name": "Total Grid Production", "group": "grid", "rule": 4, "scale": 0.1, "registers": [0x003F, 0x0040], "uom": "kWh", "help": "Total grid production energy"},
 ]
