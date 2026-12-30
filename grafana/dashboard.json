@@ -709,7 +709,7 @@
             "type": "prometheus",
             "uid": "cf0sumxa65gcge"
           },
-          "expr": "deye_battery_status_code",
+          "expr": "((deye_battery_power < bool -50) * 0) + (((deye_battery_power >= bool -50) * (deye_battery_power <= bool 50)) * 1) + ((deye_battery_power > bool 50) * 2)",
           "legendFormat": "Battery",
           "refId": "B"
         },
@@ -727,8 +727,8 @@
             "type": "prometheus",
             "uid": "cf0sumxa65gcge"
           },
-          "expr": "deye_alert > 0",
-          "legendFormat": "Alert Active",
+          "expr": "deye_alert > bool 0",
+          "legendFormat": "Alerts",
           "refId": "D"
         },
         {
@@ -744,18 +744,19 @@
       "fieldConfig": {
         "defaults": {
           "color": {
-            "mode": "thresholds"
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 85
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "red",
+                "color": "blue",
                 "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
               }
             ]
           }
@@ -763,10 +764,14 @@
         "overrides": [
           {
             "matcher": {
-              "id": "byName",
-              "options": "Grid"
+              "id": "byFrameRefID",
+              "options": "A"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Grid"
+              },
               {
                 "id": "mappings",
                 "value": [
@@ -791,10 +796,14 @@
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "Battery"
+              "id": "byFrameRefID",
+              "options": "B"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Battery"
+              },
               {
                 "id": "mappings",
                 "value": [
@@ -803,7 +812,7 @@
                     "options": {
                       "0": {
                         "text": "Charging",
-                        "color": "semi-dark-green",
+                        "color": "green",
                         "index": 0
                       },
                       "1": {
@@ -824,10 +833,14 @@
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "Inverter"
+              "id": "byFrameRefID",
+              "options": "C"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Inverter"
+              },
               {
                 "id": "mappings",
                 "value": [
@@ -867,10 +880,14 @@
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "Alert Active"
+              "id": "byFrameRefID",
+              "options": "D"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Alerts"
+              },
               {
                 "id": "mappings",
                 "value": [
@@ -895,10 +912,14 @@
           },
           {
             "matcher": {
-              "id": "byName",
-              "options": "Exporter Poll"
+              "id": "byFrameRefID",
+              "options": "E"
             },
             "properties": [
+              {
+                "id": "displayName",
+                "value": "Exporter Poll"
+              },
               {
                 "id": "mappings",
                 "value": [
@@ -925,7 +946,7 @@
       },
       "options": {
         "mergeValues": true,
-        "showValue": "auto",
+        "showValue": "always",
         "alignValue": "center",
         "rowHeight": 0.85,
         "legend": {
@@ -4496,7 +4517,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "amp",
+          "unit": "amph",
           "color": {
             "mode": "fixed",
             "fixedColor": "purple"

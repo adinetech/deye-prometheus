@@ -41,6 +41,7 @@ class InverterClient:
             INVERTER_SERIAL,
             port=INVERTER_PORT,
             mb_slave_id=INVERTER_MB_SLAVE_ID,
+            socket_timeout=8,
         )
 
     def _run_with_retry(self, fn):

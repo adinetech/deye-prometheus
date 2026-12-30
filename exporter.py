@@ -155,6 +155,16 @@ class DeyeExporter:
             def do_GET(self) -> None:
                 path = urlparse(self.path).path
                 if path in ("/metrics", "/"):
+                    with exporter._state_lock:
+                        ready = exporter._last_poll_ts > 0
+                    if not ready:
+                        body = b"# Waiting for initial inverter poll\n"
+                        self.send_response(503)
+                        self.send_header("Content-Type", "text/plain; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
                     body = generate_latest()
                     self.send_response(200)
                     self.send_header("Content-Type", CONTENT_TYPE_LATEST)
@@ -242,12 +252,7 @@ class DeyeExporter:
         return Handler
 
     def run(self) -> None:
-        """Perform an initial poll before exposing /metrics so scrapes never see 0-initialized gauges."""
-        try:
-            self.collect()
-        except Exception as exc:
-            print(f"[deye-exporter] Initial poll warning: {exc}")
-
+        """Start the HTTP server immediately (/metrics returns 503 until first poll) and run the poll loop."""
         server = ThreadingHTTPServer(("0.0.0.0", EXPORTER_PORT), self._make_handler())
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -258,11 +263,11 @@ class DeyeExporter:
         print(f"[deye-exporter] Exposing {len(self.gauges)} inverter gauges — polling every {POLL_INTERVAL}s\n")
 
         while True:
-            time.sleep(POLL_INTERVAL)
             try:
                 self.collect()
             except Exception as exc:
                 print(f"[deye-exporter] Poll error: {exc}")
+            time.sleep(POLL_INTERVAL)
 
     def print_once(self) -> None:
         """Debug mode: read registers once and print all values to stdout."""
