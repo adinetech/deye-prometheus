@@ -234,11 +234,13 @@ class DeyeExporter:
                 try:
                     results = exporter.controller.set_many(updates, dry_run=dry_run)
                     if not dry_run:
-                        # Refresh Prometheus gauges right away so Grafana sees the update immediately
-                        try:
-                            exporter.collect()
-                        except Exception as poll_exc:
-                            print(f"[deye-exporter] Post-write refresh warning: {poll_exc}")
+                        # Refresh Prometheus gauges asynchronously so HTTP response isn't delayed by a full poll
+                        def _bg_refresh():
+                            try:
+                                exporter.collect()
+                            except Exception as poll_exc:
+                                print(f"[deye-exporter] Post-write refresh warning: {poll_exc}")
+                        threading.Thread(target=_bg_refresh, daemon=True).start()
                     self._send_json(200, {
                         "ok": all(r["verified"] for r in results),
                         "dry_run": dry_run,
